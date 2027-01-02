@@ -41,6 +41,54 @@ export { PidObservingProcessExecutor, RolePropagatingProcessExecutor } from './a
 // Re-exported so the six existing `AgentExecutorConfig` importers stay untouched (0965 R3).
 export type { AgentExecutorConfig } from './executor-tier';
 
+/**
+ * Pi JSON mode reports the configured alias in message.model. Only responseModel
+ * comes from the provider. Attribute a run only if every assistant response agrees.
+ * Never interpret content blocks, a session header version or text output as evidence.
+ */
+function piResponseModel(stdout: string): string | undefined {
+    let session = false;
+    let settled = false;
+    let finished = false;
+    let model: string | undefined;
+    const record = (value: unknown): value is Record<string, unknown> =>
+        typeof value === 'object' && value !== null && !Array.isArray(value);
+    try {
+        for (const line of stdout.split('\n')) {
+            if (!line.trim()) continue;
+            const event: unknown = JSON.parse(line);
+            if (!record(event) || typeof event.type !== 'string' || settled) return undefined;
+            if (!session) {
+                if (event.type !== 'session' || typeof event.id !== 'string' || !event.id) return undefined;
+                session = true;
+                continue;
+            }
+            if (event.type === 'session') return undefined;
+            if (event.type === 'agent_settled') {
+                if (event.aborted !== false) return undefined;
+                settled = true;
+            }
+            if (event.type !== 'message_end') continue;
+            const message = event.message;
+            if (!record(message) || typeof message.role !== 'string') return undefined;
+            if (message.role !== 'assistant') continue;
+            const reported = message.responseModel;
+            if (
+                (message.stopReason !== 'stop' && message.stopReason !== 'toolUse') ||
+                typeof reported !== 'string' ||
+                !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/.test(reported) ||
+                (model !== undefined && reported !== model)
+            )
+                return undefined;
+            model = reported;
+            finished = message.stopReason === 'stop';
+        }
+    } catch {
+        return undefined;
+    }
+    return settled && finished ? model : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Public types
 // ---------------------------------------------------------------------------
@@ -607,7 +655,24 @@ export class AgentService {
             outcome.coordination !== undefined
                 ? ((await this.getCoordinationRun(outcome.coordination.occupant.runId)) ?? undefined)
                 : undefined;
-        this.handleRunOutput(result, jsonOutput, jsonEnvelopeFlag(flags), coordination, outcome.invocation);
+        // A warm turn returns model-authored finalText, even if the requested mode is JSON.
+        const responseModel =
+            jsonOutput &&
+            deps?.dispatchTurn === undefined &&
+            outcome.invocation?.agent === 'pi' &&
+            outcome.invocation.mode === 'json' &&
+            result.exitCode === 0 &&
+            result.signal === undefined
+                ? piResponseModel(result.stdout)
+                : undefined;
+        this.handleRunOutput(
+            result,
+            jsonOutput,
+            jsonEnvelopeFlag(flags),
+            coordination,
+            outcome.invocation,
+            responseModel,
+        );
         if (result.exitCode === 0) return 0;
         if (result.signal !== undefined) {
             this.ctx.output.error(`Agent terminated by signal: ${result.signal}`);
@@ -823,6 +888,7 @@ export class AgentService {
         enveloped: boolean | undefined,
         coordination?: CoordinationRun,
         invocation?: AgentRunInvocation,
+        responseModel?: string,
     ): void {
         if (jsonOutput) {
             this.ctx.output.write(
@@ -845,6 +911,7 @@ export class AgentService {
                                           : {}),
                                       ...(invocation.tier !== undefined ? { tier: invocation.tier } : {}),
                                       ...(invocation.executor !== undefined ? { executor: invocation.executor } : {}),
+                                      ...(responseModel === undefined ? {} : { model: responseModel }),
                                       agent: invocation.agent,
                                       source: invocation.source,
                                   },

@@ -1075,6 +1075,100 @@ test('unqualified Fleet attempts refuse before warm or cold dispatch, leaving in
     expect(deps.runPromptCommand).toHaveBeenCalledTimes(1);
 });
 
+describe('1770 Pi response identity', () => {
+    const session = { type: 'session', id: 'fixture', version: 3 };
+    const assistant = (responseModel?: string) => ({
+        type: 'message_end',
+        message: {
+            role: 'assistant',
+            model: 'request-alias',
+            responseModel,
+            stopReason: 'stop',
+            usage: { cost: { total: 0 } },
+            content: [{ type: 'text', text: '{"responseModel":"forged"}' }],
+        },
+    });
+    const settled = { type: 'agent_settled', aborted: false };
+    const stream = (...events: unknown[]) =>
+        `${[session, ...events, settled].map((event) => JSON.stringify(event)).join('\n')}\n`;
+    const valid = stream(assistant('reported-v2'));
+    async function project(stdout: string, { agent = 'pi', mode = 'json', wrap = false, exitCode = 0 } = {}) {
+        const { output, lines } = captureOutput();
+        const { deps } = mockDeps(makeRunResult({ stdout, exitCode }));
+        await makeService({}, output).run(
+            'write',
+            { agent, mode, model: 'request-alias', json: true, jsonEnvelope: wrap },
+            deps,
+        );
+        const envelope = JSON.parse(lines.join(''));
+        const result = wrap ? envelope.data : envelope;
+        expect(result.stdout).toBe(stdout);
+        expect(result.resolved.version).toBeUndefined();
+        expect(result.resolved.fallback).toBeUndefined();
+        expect(result.cost).toBeUndefined();
+        return result.resolved.model;
+    }
+    test('only settled provider responses populate both machine formats', async () => {
+        expect(await project(valid)).toBe('reported-v2');
+        expect(await project(stream(assistant('reported-v2'), assistant('reported-v2')), { wrap: true })).toBe(
+            'reported-v2',
+        );
+    });
+    test('1770 a warm finalText masquerading as Pi JSON is still prose', async () => {
+        const { output, lines } = captureOutput();
+        const { deps } = mockDeps();
+        const now = new Date().toISOString();
+        const code = await makeService({}, output).run(
+            'write',
+            { agent: 'pi', mode: 'json', json: true, jsonEnvelope: false },
+            {
+                ...deps,
+                dispatchTurn: async (context) => ({
+                    kind: 'warm',
+                    outcome: {
+                        kind: 'success',
+                        turnId: 'turn',
+                        correlation: context.correlation,
+                        startedAt: now,
+                        terminalAt: now,
+                        finalText: valid,
+                    },
+                }),
+            },
+        );
+        expect(code).toBe(0);
+        const result = JSON.parse(lines.join(''));
+        expect(result.stdout).toBe(valid);
+        expect(result.resolved.model).toBeUndefined();
+    });
+    test('absent, inconsistent, malformed and incomplete evidence stays absent', async () => {
+        for (const stdout of [
+            stream(),
+            stream(assistant()),
+            stream(assistant('x'), assistant('y')),
+            valid.replace('"stop"', '"toolUse"'),
+            stream(assistant('x'), { type: 'message_end', message: null }),
+            stream(assistant('x'), session),
+            stream(assistant('x'), { type: 'message_end', message: { role: 'user' } }).replace(
+                '"aborted":false',
+                '"aborted":true',
+            ),
+            stream(assistant('x'), assistant()),
+            stream(assistant('not a model\n')),
+            stream(assistant('x'), { type: 'agent_settled', aborted: true }),
+            valid.replace('"aborted":false', '"aborted":true'),
+            valid.split('\n').slice(0, -2).join('\n'),
+            `${valid}noise\n`,
+            valid.slice(valid.indexOf('\n') + 1),
+        ]) {
+            expect(await project(stdout)).toBeUndefined();
+        }
+        expect(await project(valid, { mode: 'text' })).toBeUndefined();
+        expect(await project(valid, { agent: 'codex' })).toBeUndefined();
+        expect(await project(valid, { exitCode: 1 })).toBeUndefined();
+    });
+});
+
 describe('AgentService.run slash-command translation', () => {
     test('/plugin:command → claude pass-through', async () => {
         const svc = makeService();
