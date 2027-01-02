@@ -4,10 +4,11 @@ name: Preserve resolved Fleet action options through nested member workflow vali
 status: done
 template: issue
 created_at: 2027-01-02T09:57:09.549Z
-updated_at: "2027-01-02T10:05:57.977Z"
+updated_at: "2027-01-02T15:56:36.337Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: D65
 ---
 
 ## 1772. Preserve resolved Fleet action options through nested member workflow validation

@@ -4,10 +4,11 @@ name: Stop active local Fleet member work when its parent workflow is cancelled
 status: done
 template: issue
 created_at: 2027-01-02T08:28:48.686Z
-updated_at: "2027-01-02T08:48:02.109Z"
+updated_at: "2027-01-02T15:56:31.088Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: G81
 ---
 
 ## 1768. Stop active local Fleet member work when its parent workflow is cancelled

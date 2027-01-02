@@ -4,11 +4,12 @@ name: Enforce destructive shell policy on unattended Fleet workers
 status: done
 template: issue
 created_at: 2027-01-02T01:51:54.163Z
-updated_at: "2027-01-02T03:47:17.274Z"
+updated_at: "2027-01-02T15:56:17.074Z"
 
 priority: P1
 done_forced: "false"
 done_reason: unforced close
+feature_id: A6
 ---
 
 ## 1766. Enforce destructive shell policy on unattended Fleet workers

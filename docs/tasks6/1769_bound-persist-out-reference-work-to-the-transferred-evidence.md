@@ -4,10 +4,11 @@ name: Bound persist-out reference work to the transferred evidence and replay se
 status: done
 template: issue
 created_at: 2027-01-02T08:54:22.929Z
-updated_at: "2027-01-02T09:03:34.773Z"
+updated_at: "2027-01-02T15:56:28.658Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: E71
 ---
 
 ## 1769. Bound persist-out reference work to the transferred evidence and replay set

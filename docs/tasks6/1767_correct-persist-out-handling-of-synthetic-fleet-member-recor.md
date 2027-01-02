@@ -4,11 +4,12 @@ name: Correct persist-out handling of synthetic Fleet member records
 status: done
 template: issue
 created_at: 2027-01-02T01:52:26.793Z
-updated_at: "2027-01-02T03:31:13.107Z"
+updated_at: "2027-01-02T15:56:28.053Z"
 
 priority: P1
 done_forced: "false"
 done_reason: unforced close
+feature_id: E71
 ---
 
 ## 1767. Correct persist-out handling of synthetic Fleet member records
