@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-02
+
+### Added
+
+- attest OpenCode provider usage on direct Pi JSON runs (94feee146b)
+  <!-- src: plugins/sp/lib/pi-attribution.ts:36, packages/app/src/services/agent-service.ts:96, packages/app/src/services/agent-run-executor.ts:206, packages/config/src/env-registry.ts:363 · confidence: HIGH -->
+
 ## [0.5.1] - 2027-01-02
 
 ### Fixed
