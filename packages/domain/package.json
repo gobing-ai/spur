@@ -1,6 +1,6 @@
 {
     "name": "@gobing-ai/spur-domain",
-    "version": "0.4.93",
+    "version": "0.5.0",
     "type": "module",
     "private": true,
     "exports": {
