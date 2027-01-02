@@ -13,7 +13,15 @@ export interface RunStorageReferenceMove {
 export async function redirectRunStorageReferences(
     db: DbAdapter,
     moves: readonly RunStorageReferenceMove[],
+    /** Fresh and replayed worktree owners. Omitted for project-wide storage migration. */
+    transferredRunIds?: readonly string[],
 ): Promise<void> {
+    if (moves.length === 0) return;
+    // Filter inside the owner subquery so SQLite can seek each run and its indexed children.
+    // Live consumers can belong to a different run and must still veto the whole move.
+    const scope = (column: 'id' | 'run_id') =>
+        transferredRunIds === undefined ? '' : ` AND ${column} IN (SELECT value FROM json_each(?))`;
+    const bindings = transferredRunIds === undefined ? [] : [JSON.stringify(transferredRunIds)];
     const paths = new Map(moves.map((move) => [move.source, move.target]));
     const rewrite = (value: unknown): unknown => {
         if (typeof value === 'string') return paths.get(value) ?? value;
@@ -45,8 +53,8 @@ export async function redirectRunStorageReferences(
                 }
             }
         }
-        for (const { source, target } of moves) {
-            await db.run('UPDATE artifacts SET path = ? WHERE path = ?', target, source);
+        for (const [source, target] of paths) {
+            await db.run(`UPDATE artifacts SET path = ? WHERE path = ?${scope('run_id')}`, target, source, ...bindings);
         }
         for (const [table, column, owner] of [
             ['runs', 'metadata_json', 'id'],
@@ -55,8 +63,9 @@ export async function redirectRunStorageReferences(
         ] as const) {
             const rows = await db.queryAll<{ id: string; value: string }>(
                 `SELECT t.id, t.${column} AS value FROM ${table} t
-                 WHERE t.${owner} IN (SELECT id FROM runs WHERE status IN ('done', 'failed', 'cancelled'))
+                 WHERE t.${owner} IN (SELECT id FROM runs WHERE status IN ('done', 'failed', 'cancelled')${scope('id')})
                  AND t.${column} IS NOT NULL`,
+                ...bindings,
             );
             for (const row of rows) {
                 if (!moves.some((move) => row.value.includes(move.source))) continue;
@@ -68,7 +77,18 @@ export async function redirectRunStorageReferences(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='history_import_checkpoint'",
         );
         if (history !== undefined) {
-            await normalizeSourceFilePaths(db, (path) => paths.get(path) ?? path);
+            // A transfer carries run/session links, not imported messages. The importer normalizer
+            // walks every history row and rebuilds its checkpoints, so only invoke it for an
+            // already imported source. Full migration still handles legacy uncheckpointed paths.
+            if (
+                transferredRunIds === undefined ||
+                (await db.queryFirst(
+                    'SELECT 1 FROM history_import_checkpoint WHERE source_file IN (SELECT value FROM json_each(?)) LIMIT 1',
+                    JSON.stringify([...paths.keys()]),
+                ))
+            ) {
+                await normalizeSourceFilePaths(db, (path) => paths.get(path) ?? path);
+            }
             for (const move of moves) {
                 if (move.sourceSize === undefined || move.sourceMtimeMs === undefined) continue;
                 await db.run(

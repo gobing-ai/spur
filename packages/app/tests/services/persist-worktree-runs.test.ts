@@ -77,6 +77,48 @@ describe('persistWorktreeRuns (task 0975 R1)', () => {
         }
     });
 
+    test('1769 replay repairs owner references without rewriting the invoking history', async () => {
+        const from = makeDir('persist-scoped-from-');
+        const to = makeDir('persist-scoped-to-');
+        try {
+            await seedWorktree(from.dir, 'owned');
+            const before = await openInlineRunProjectDb(to.dir);
+            try {
+                await before.adapter.run(
+                    "INSERT INTO history_import_checkpoint (source,source_file,updated_at) VALUES ('pi','unrelated','now')",
+                );
+                await before.adapter.exec(
+                    "CREATE TRIGGER preserve_foreign_checkpoint BEFORE DELETE ON history_import_checkpoint WHEN OLD.source_file='unrelated' BEGIN SELECT RAISE(ABORT,'unrelated history rewrite'); END",
+                );
+            } finally {
+                before.close();
+            }
+            const transfer = () => persistWorktreeRuns({ fromWorkdir: from.dir, toWorkdir: to.dir });
+            expect((await transfer()).persisted).toBe(1);
+            const sourcePath = join(runStoragePaths(from.dir).recordsDir, 'owned.md');
+            const target = await openInlineRunProjectDb(to.dir);
+            try {
+                await target.adapter.run(
+                    "UPDATE action_runs SET result_json=? WHERE run_id='owned'",
+                    JSON.stringify({ sourcePath }),
+                );
+                expect((await transfer()).persisted).toBe(0);
+                const result = await target.adapter.queryFirst<{ result_json: string }>(
+                    "SELECT result_json FROM action_runs WHERE run_id='owned'",
+                );
+                expect(readFileSync(JSON.parse(result?.result_json ?? '{}').sourcePath, 'utf8')).toContain(
+                    'inline run owned',
+                );
+                expect(result?.result_json).not.toContain(from.dir);
+            } finally {
+                target.close();
+            }
+        } finally {
+            from.cleanup();
+            to.cleanup();
+        }
+    });
+
     test('exports canonical evidence, registered artifacts and session references without scratch', async () => {
         const from = makeDir('persist-durable-from-');
         const to = makeDir('persist-durable-to-');

@@ -484,7 +484,7 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
                     await carryRunRecordDir(fromRecordsDir, toRecordsDir, '', id, recordSkips, referenceMoves);
                 }
             }
-            await redirectRunStorageReferences(target.adapter, referenceMoves);
+            await redirectRunStorageReferences(target.adapter, referenceMoves, recordIds);
             const learningsAppended = mergeWrapLearnings(fromRunDir, worktreeRunIds, toDir);
             return {
                 ok: true,

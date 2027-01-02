@@ -3,7 +3,7 @@ kind: design
 title: Disposable run storage and durable evidence
 status: implemented
 created_at: 2026-09-30
-updated_at: 2026-10-09
+updated_at: 2027-01-02
 related: [E71, E7, F93, docs/design/run-record-contract.md, "1056", "1136"]
 tags: [contract, workflow, planning]
 ---
@@ -75,6 +75,13 @@ The migration persists legacy task verdicts/receipts, retained run pairs/logs, r
 No global directory deletion is part of migration. Unknown, malformed, conflicting, active, paused and interrupted-recoverable candidates are preserved and reported. A directory/session migration requires no live owner and settled importer obligations. A successful migration checkpoint means every classified lasting item is durably readable, every retained reference is redirected, and no unresolved item is silently declared disposable. Until then, legacy data stays intact. Legacy locations may be consulted only for migration/diagnostic handling, never as a permanent completion authority after migration.
 
 Session migration redirects closed-run variables, artifact references and importer source paths in one owner transaction, preserving record hashes and incremental checkpoint progress. Durable run/agent roots suppress matching legacy copies during discovery. Reference failure leaves source bytes intact and a manifest with `complete: false`; retries reconcile the same snapshots without overwriting conflicts.
+
+Worktree export scopes closed-run metadata, state, action and artifact redirection to newly
+transferred runs and existing run IDs undergoing replay repair. Live references in the target
+still block the move across ownership boundaries. The export carries session links. It invokes
+the importer’s project-wide normalization only when a moved source already has a target import
+checkpoint. Full storage migration continues to cover all project references, including legacy
+history without checkpoints. An empty move set does no reference work.
 
 For cloned tracked task records, preserve F93's existing behavior without claiming local logs or missing proof can be reconstructed. For local existing projects, migrate valid structured evidence before comparing acceptance and analytics; malformed evidence remains malformed. Missing evidence remains missing.
 
