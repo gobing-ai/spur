@@ -4,7 +4,7 @@ name: Expose only provider-reported Pi model evidence on direct agent run JSON
 status: done
 template: issue
 created_at: 2027-01-02T09:41:07.265Z
-updated_at: "2027-01-02T15:56:33.427Z"
+updated_at: "2027-01-02T17:34:27.690Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -57,7 +57,7 @@ packages/app/src/services/agent-service.ts:49,659,914 validates complete direct 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/agent-service.ts:49, packages/app/src/services/agent-service.ts:914, packages/app/tests/services/agent-service.test.ts:1078 |
+| R1 | MET | packages/app/src/services/agent-service.ts:49, packages/app/src/services/agent-service.ts:659, packages/app/tests/services/agent-service.test.ts:1111 |
 | R2 | MET | packages/app/src/services/agent-service.ts:659, packages/app/tests/services/agent-service.test.ts:1117, packages/app/tests/services/agent-service.test.ts:1144 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |

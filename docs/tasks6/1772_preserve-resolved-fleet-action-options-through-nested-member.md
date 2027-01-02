@@ -4,7 +4,7 @@ name: Preserve resolved Fleet action options through nested member workflow vali
 status: done
 template: issue
 created_at: 2027-01-02T09:57:09.549Z
-updated_at: "2027-01-02T15:56:36.337Z"
+updated_at: "2027-01-02T17:34:30.505Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -57,8 +57,8 @@ packages/app/src/services/workflow-member-runner.ts:70,130,188,202 preserves lit
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/workflow-member-runner.ts:70, packages/app/src/services/workflow-member-runner.ts:188, packages/app/tests/services/workflow-engine-continuation-production.test.ts:104 |
-| R2 | MET | packages/app/src/services/workflow-member-runner.ts:135, packages/app/src/services/workflow-member-runner.ts:202, packages/app/tests/services/workflow-engine-continuation-production.test.ts:228 |
+| R1 | MET | packages/app/src/services/workflow-member-runner.ts:70, packages/app/tests/services/workflow-engine-continuation-production.test.ts:104, packages/app/tests/services/workflow-engine-continuation-production.test.ts:150 |
+| R2 | MET | packages/app/src/services/workflow-member-runner.ts:135, packages/app/src/services/workflow-member-runner.ts:202, packages/app/tests/services/workflow-engine-continuation-production.test.ts:225 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

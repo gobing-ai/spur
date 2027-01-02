@@ -4,7 +4,7 @@ name: Stop active local Fleet member work when its parent workflow is cancelled
 status: done
 template: issue
 created_at: 2027-01-02T08:28:48.686Z
-updated_at: "2027-01-02T15:56:31.088Z"
+updated_at: "2027-01-02T17:34:24.693Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -59,8 +59,8 @@ R2 / AC2. Check the durable parent cancellation after child registration and bef
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/workflow-run-ops.ts:355, packages/app/src/services/workflow-member-runner.ts:118, packages/app/tests/services/workflow-worktree-lease.test.ts:165 |
-| R2 | MET | packages/app/src/workflow/fleet-work-item.ts:458, packages/app/tests/services/agent-loop-service.test.ts:1275 |
+| R1 | MET | packages/app/src/services/workflow-run-ops.ts:355, packages/app/src/services/workflow-run-ops.ts:391, packages/app/src/services/a2a-task-service.ts:1379, packages/app/tests/services/workflow-worktree-lease.test.ts:165, packages/app/tests/services/a2a-task-service.test.ts:503 |
+| R2 | MET | packages/app/src/workflow/fleet-work-item.ts:464, packages/app/tests/services/agent-loop-service.test.ts:1274 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

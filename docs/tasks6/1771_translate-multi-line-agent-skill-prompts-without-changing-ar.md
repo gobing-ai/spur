@@ -4,7 +4,7 @@ name: Translate multi-line agent skill prompts without changing argument bodies
 status: done
 template: issue
 created_at: 2027-01-02T09:41:53.329Z
-updated_at: "2027-01-02T15:56:34.012Z"
+updated_at: "2027-01-02T17:34:29.104Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -57,8 +57,8 @@ packages/app/src/services/agent-run-executor.ts:850,985 delegates only the comma
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/agent-run-executor.ts:850, packages/app/src/services/agent-run-executor.ts:985, packages/app/tests/services/agent-service.test.ts:1173 |
-| R2 | MET | packages/app/tests/services/agent-service.test.ts:1191, docs/design/cli-contracts.md:498 |
+| R1 | MET | packages/app/src/services/agent-run-executor.ts:850, packages/app/src/services/agent-run-executor.ts:985, packages/app/tests/services/agent-service.test.ts:1173, packages/app/tests/services/agent-service.test.ts:1191 |
+| R2 | MET | packages/app/src/services/agent-run-executor.ts:935, packages/app/tests/services/agent-service.test.ts:1208, packages/app/tests/services/agent-service.test.ts:1919 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
