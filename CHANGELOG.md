@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2027-01-02
+
+### Fixed
+
+- bound worktree run-storage reference updates to the transferred run and replay owners so live consumers and unrelated history rows stay untouched (d422b92764)
+  <!-- src: packages/domain/src/dao/run-storage-reference-dao.ts:16, packages/domain/src/dao/run-storage-reference-dao.ts:23, packages/app/src/services/worktree-persist.ts:487, packages/app/tests/services/persist-worktree-runs.test.ts:80 · confidence: HIGH -->
+- stop only local inbox Fleet member turns when the parent workflow is cancelled and wait for each affected turn before releasing the workspace lease (a68624c6a4)
+  <!-- src: packages/app/src/services/a2a-task-service.ts:1379, packages/app/src/services/workflow-run-ops.ts:361, packages/app/src/services/workflow-run-ops.ts:391, packages/app/src/workflow/fleet-work-item.ts:464, packages/contracts/src/runs.ts:234, packages/app/tests/services/a2a-task-service.test.ts:503 · confidence: HIGH -->
+- report the provider-verified Pi response model on direct JSON agent runs only when every settled assistant message reports the same model (31dfd2fcfc)
+  <!-- src: packages/app/src/services/agent-service.ts:49, packages/app/src/services/agent-service.ts:659, packages/app/tests/services/agent-service.test.ts:1111 · confidence: HIGH -->
+- translate only the slash-command token so multi-line skill arguments keep their original body across warm and cold dispatch (219e4e50bd)
+  <!-- src: packages/app/src/services/agent-run-executor.ts:855, packages/app/src/services/agent-run-executor.ts:985, docs/design/cli-contracts.md:499, packages/app/tests/services/agent-service.test.ts:1173 · confidence: HIGH -->
+- preserve resolved Fleet action option literals through nested member workflow validation and resume (7e6e12fab0)
+  <!-- src: packages/app/src/services/workflow-member-runner.ts:70, packages/app/src/services/workflow-member-runner.ts:202, packages/app/tests/services/workflow-engine-continuation-production.test.ts:104 · confidence: HIGH -->
+- redirect only matching imported session paths on run-storage transfer and keep the highest imported line when checkpoints collide (10bea97c08)
+  <!-- src: packages/domain/src/dao/run-storage-reference-dao.ts:104, packages/domain/tests/dao/run-storage-reference-dao.test.ts:78 · confidence: HIGH -->
+
+### Changed
+
+- refresh requirement evidence anchors for tasks 1768-1772 (2a0f550f9d)
+- list `bot_task_checkpoint` and `bot_artifact_consume` in the MCP tools reference (21eb54dfd4)
+  <!-- src: plugins/sp/skills/spur-cli/references/mcp-tools.md:71, plugins/sp/skills/spur-cli/references/mcp-tools.md:72 · confidence: HIGH -->
+- close out tasks 1766-1772 and advance their features (e13e627db9)
+- disable the `pi-dsv4.1-flash-cc` agent entry (d6214cf27e)
+  <!-- src: .spur/config.yaml:369 · confidence: HIGH -->
+
 ## [0.5.0] - 2027-01-01
 
 ### Added
