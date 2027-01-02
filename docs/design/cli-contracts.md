@@ -495,6 +495,10 @@ The default text mode, named member replies and warm turns carry no such proof. 
 model alias, session format version and local price estimate cannot establish provider model
 identity, model version, fallback reason or billed cost. Unknown fields stay absent.
 
+Spur translates a leading `/plugin:command` token for each selected agent before warm or
+cold dispatch. The argument separator becomes one space. Internal newlines, indentation and
+trailing whitespace in the argument body survive translation.
+
 Model-bearing `/sp:dev-*` commands invoked from a live coding-agent session use the host-native
 skill/subagent surface by default; omitting `--agent` keeps the host-session default (eligible
 model stages may use a native subagent, task 0508) and omitting `--agent` and explicit `--agent inline` resolve identically (task 0687 — eligible

@@ -846,10 +846,14 @@ export class AgentRunExecutor {
 
                 // slash-command translation (recomputed each iteration — agent
                 // may change on escalation).
-                const translated =
-                    prompt !== undefined && isClaudeStyleSlashCommand(prompt)
-                        ? translateSlashCommand(agent, prompt)
-                        : undefined;
+                // The SDK matches single lines. Give it only the command token so the
+                // argument body can contain newlines and retains its original formatting.
+                const token = prompt?.split(/\s/, 1)[0];
+                let translated: string | undefined;
+                if (prompt !== undefined && token && isClaudeStyleSlashCommand(token)) {
+                    const args = prompt.slice(token.length).trimStart();
+                    translated = translateSlashCommand(agent, token) + (args ? ` ${args}` : '');
+                }
                 const input = translated ?? prompt;
 
                 const promptOptions: PromptOptions = {
@@ -978,7 +982,7 @@ export class AgentRunExecutor {
                 if (dispatchTurn !== undefined && prompt !== undefined) {
                     const dispatched = await dispatchTurn({
                         agent,
-                        prompt,
+                        prompt: translated ?? prompt,
                         cwd,
                         role: currentRole ?? '',
                         ...(model !== undefined ? { model } : {}),

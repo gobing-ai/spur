@@ -1170,6 +1170,41 @@ describe('1770 Pi response identity', () => {
 });
 
 describe('AgentService.run slash-command translation', () => {
+    test('1771 warm dispatch receives the same translated prompt as cold fallback', async () => {
+        const deps = makeSimpleDeps('pi');
+        let observed: string | undefined;
+        const code = await makeService().run(
+            '/kk:draft brief\nbody',
+            { agent: 'pi' },
+            {
+                ...deps,
+                dispatchTurn: async (context) => {
+                    observed = context.prompt;
+                    return { kind: 'fallback', reason: 'unsupported-agent' };
+                },
+            },
+        );
+        expect(code).toBe(0);
+        expect(observed).toBe('/skill:kk-draft brief\nbody');
+        expect(deps.runPromptCommand.mock.calls[0]?.[1].input).toBe(observed);
+    });
+    test('1771 translates only a leading command and preserves each multiline brief', async () => {
+        const brief = 'first line\r\n  second\n\nthird\u2028last';
+        for (const [agent, head] of [
+            ['pi', '/skill:kk-draft'],
+            ['codex', '$kk-draft'],
+        ] as const) {
+            for (const [prompt, expected] of [
+                [`/kk:draft ${brief}`, `${head} ${brief}`],
+                [`intro\n/kk:draft ${brief}`, `intro\n/kk:draft ${brief}`],
+            ] as const) {
+                const deps = makeSimpleDeps(agent);
+                expect(await makeService().run(prompt, { agent }, deps)).toBe(0);
+                expect(deps.runPromptCommand.mock.calls[0]?.[1].input).toBe(expected);
+            }
+        }
+    });
+
     test('/plugin:command → claude pass-through', async () => {
         const svc = makeService();
         const deps = makeSimpleDeps('claude');
