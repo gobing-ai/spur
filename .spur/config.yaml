@@ -366,7 +366,7 @@ agent:
   executors:
     # Refused for insufficient credits on 2026-12-10, re-enabled 2026-12-18; the 2026-12-25 usage
     # snapshot shows credit left. coder-1 elects this one.
-    - { name: pi-dsv4.1-flash-cc, agent: pi, disabled: false }
+    - { name: pi-dsv4.1-flash-cc, agent: pi, disabled: true }
     # Stands in for pi-dsv4.1-flash-cc while its weekly quota is used up (2026-12-29).
     - name: pi-dsv4.1-flash-opencode
       agent: pi
